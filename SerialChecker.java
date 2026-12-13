@@ -21,11 +21,11 @@ public class SerialChecker {
 
         Operation(String token, int transaction) {
             int comma = token.indexOf(',');
-            int openingParen = token.indexOf('(', comma + 1);
-            this.time = Long.parseLong(token.substring(0, comma));
+            int open = token.indexOf('(', comma + 1);
+            time = Long.parseLong(token.substring(0, comma));
             this.transaction = transaction;
-            this.item = token.substring(openingParen + 1, token.length() - 1);
-            this.write = token.startsWith("WRITE(", comma + 1);
+            item = token.substring(open + 1, token.length() - 1);
+            write = token.startsWith("WRITE(", comma + 1);
         }
     }
 
@@ -52,53 +52,49 @@ public class SerialChecker {
             }
         }
 
-        // Stable sorting keeps input order for operations with the same time.
         operations.sort(Comparator.comparingLong(operation -> operation.time));
-        int[] incoming = new int[graph.size()];
-        Map<String, ItemAccesses> accessesByItem = new HashMap<>();
+        int[] indegree = new int[graph.size()];
+        Map<String, ItemAccesses> items = new HashMap<>();
+        for (Operation op : operations) {
+            ItemAccesses item = items.computeIfAbsent(op.item, key -> new ItemAccesses());
+            int transaction = op.transaction;
 
-        for (Operation operation : operations) {
-            ItemAccesses accesses = accessesByItem.computeIfAbsent(
-                    operation.item, item -> new ItemAccesses());
-            int transaction = operation.transaction;
-
-            addEdges(accesses.writers, transaction, graph, incoming);
-            if (operation.write) {
-                addEdges(accesses.readers, transaction, graph, incoming);
-                accesses.writers.add(transaction);
+            addEdges(item.writers, transaction, graph, indegree);
+            if (op.write) {
+                addEdges(item.readers, transaction, graph, indegree);
+                item.writers.add(transaction);
             } else {
-                accesses.readers.add(transaction);
+                item.readers.add(transaction);
             }
         }
-
-        System.out.print(isAcyclic(graph, incoming) ? 1 : 0);
+        System.out.print(isAcyclic(graph, indegree) ? 1 : 0);
     }
 
-    private static void addEdges(Set<Integer> earlier, int later,
-                                 List<Set<Integer>> graph, int[] incoming) {
-        for (int transaction : earlier) {
-            if (transaction != later && graph.get(transaction).add(later)) {
-                incoming[later]++;
+    private static void addEdges(Set<Integer> previous, int to,
+                                 List<Set<Integer>> graph, int[] indegree) {
+        for (int from : previous) {
+            if (from != to && graph.get(from).add(to)) {
+                indegree[to]++;
             }
         }
     }
 
-    private static boolean isAcyclic(List<Set<Integer>> graph, int[] incoming) {
-        Deque<Integer> ready = new ArrayDeque<>();
+    private static boolean isAcyclic(List<Set<Integer>> graph, int[] indegree) {
+        Deque<Integer> queue = new ArrayDeque<>();
         for (int transaction = 0; transaction < graph.size(); transaction++) {
-            if (incoming[transaction] == 0) {
-                ready.addLast(transaction);
+            if (indegree[transaction] == 0) {
+                queue.add(transaction);
             }
         }
 
         int processed = 0;
-        while (!ready.isEmpty()) {
-            int transaction = ready.removeFirst();
+        while (!queue.isEmpty()) {
+            int transaction = queue.remove();
             processed++;
             for (int next : graph.get(transaction)) {
-                incoming[next]--;
-                if (incoming[next] == 0) {
-                    ready.addLast(next);
+                indegree[next]--;
+                if (indegree[next] == 0) {
+                    queue.add(next);
                 }
             }
         }
